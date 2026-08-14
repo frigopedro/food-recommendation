@@ -1,0 +1,70 @@
+# Coleta de cardapios reais que servem de substrato ao gerador sintetico.
+# O volume e deliberadamente pequeno: o objetivo e diversidade de catalogo, nao escala.
+
+seed: 42
+
+target:
+  # Cidades-alvo. Coordenadas usadas tanto na descoberta de merchants quanto na
+  # consulta climatica (Open-Meteo), evitando duas fontes de verdade para geolocalizacao.
+  cities:
+    - name: "Porto Alegre"
+      uf: RS
+      lat: -30.0346
+      lon: -51.2177
+    - name: "Sao Paulo"
+      uf: SP
+      lat: -23.5505
+      lon: -46.6333
+
+  # Cotas por tipo de cozinha, para nao acabar com 80 hamburguerias e nenhum bar.
+  # A soma define o teto de restaurantes coletados.
+  cuisine_quota:
+    pizza: 12
+    hamburguer: 12
+    japonesa: 10
+    brasileira: 12
+    italiana: 8
+    saudavel: 8
+    padaria: 8
+    bar: 10
+    doces_bolos: 8
+    arabe: 6
+  max_restaurants: 100
+  min_items_per_restaurant: 15   # cardapios minusculos nao ajudam o gerador
+
+# Postura de coleta. Estes numeros existem para serem citados no relatorio.
+politeness:
+  requests_per_second: 0.4       # ~1 requisicao a cada 2.5s
+  jitter_seconds: [0.5, 1.5]
+  max_concurrency: 1             # estritamente sequencial
+  timeout_seconds: 30
+  max_retries: 3
+  backoff_factor: 2.0
+  # Parada imediata: sinais de que o alvo nao quer ser coletado.
+  abort_on_status: [403, 429]
+  user_agent: >-
+    Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)
+    Chrome/126.0 Safari/537.36 (pesquisa academica; contato frigopedro22@gmail.com)
+
+  # Caminhos sob Disallow no robots.txt para user-agent generico, verificados em 2026-08.
+  # O cliente HTTP recusa qualquer URL que case com estes prefixos.
+  robots_disallow:
+    - "/delivery/bujari"
+    - "/sair"
+    - "/minha-conta/"
+    - "/pedido/"
+    - "/pedidos"
+
+weather:
+  # Janela historica que cobre o periodo simulado das interacoes.
+  start_date: "2025-08-01"
+  end_date: "2026-07-31"
+  hourly: ["temperature_2m", "precipitation", "weather_code"]
+  # Limiares dos buckets categoricos de temperatura (Celsius).
+  temp_buckets: {frio: 18.0, ameno: 26.0}   # <18 frio, 18-26 ameno, >26 quente
+  rain_threshold_mm: 0.2
+
+features:
+  text_model: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+  text_batch_size: 64
+  price_outlier_quantile: 0.99   # trunca precos absurdos de parsing malfeito

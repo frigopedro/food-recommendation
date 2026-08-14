@@ -1,0 +1,226 @@
+# Taxonomia canonica de itens de cardapio + regras de atributo.
+#
+# Deliberadamente deterministico (dicionarios + substring), nao um LLM: o pipeline precisa
+# produzir o mesmo catalogo em toda execucao, e um passo nao-deterministico no meio da
+# geracao de dados inviabilizaria a reprodutibilidade dos resultados do relatorio.
+#
+# BILINGUE (pt-BR + en). O catalogo atual vem de um dump publico de cardapios em ingles,
+# o Yelp tambem e em ingles, e um eventual export do proprio Comies sera em portugues --
+# um unico dicionario cobrindo os dois evita manter duas taxonomias divergentes.
+#
+# Casamento por substring sobre texto normalizado (minuscula, sem acento).
+# A primeira categoria canonica que casar vence -- a ordem abaixo importa.
+# `bebida_alcoolica` vem antes de `bebida_nao_alcoolica` porque "cerveja sem alcool"
+# precisa cair no ramo alcoolico e ser resgatada pelo `exclude` do atributo, nao o inverso.
+
+canonical_categories:
+  bebida_alcoolica:
+    - cerveja
+    - chopp
+    - vinho
+    - caipirinha
+    - coquetel
+    - whisky
+    - vodka
+    - sake
+    - alcoolic
+    - aperitivo
+    - beer
+    - wine
+    - cocktail
+    - spirits
+    - liquor
+    - alcohol
+    - draft
+    - margarita
+    - mojito
+    - sangria
+  bebida_nao_alcoolica:
+    - bebida
+    - refrigerante
+    - suco
+    - agua
+    - cha
+    - cafe
+    - milk shake
+    - milkshake
+    - vitamina
+    - energetico
+    - drink
+    - beverage
+    - soda
+    - juice
+    - water
+    - tea
+    - coffee
+    - smoothie
+    - lemonade
+    - soft drink
+  sobremesa:
+    - sobremesa
+    - doce
+    - bolo
+    - torta
+    - sorvete
+    - acai
+    - pudim
+    - brownie
+    - mousse
+    - dessert
+    - sweet
+    - cake
+    - pie
+    - ice cream
+    - pudding
+    - cheesecake
+    - cookie
+    - donut
+    - pastry
+  entrada:
+    - entrada
+    - petisco
+    - couvert
+    - antepasto
+    - tira gosto
+    - para comecar
+    - appetizer
+    - starter
+    - small plate
+    - antipasti
+    - to start
+    - snack
+    - finger food
+  acompanhamento:
+    - acompanhamento
+    - adicional
+    - complemento
+    - molho
+    - guarnicao
+    - side
+    - extra
+    - add on
+    - addon
+    - sauce
+    - topping
+    - dip
+  combo:
+    - combo
+    - promocao
+    - kit
+    - familia
+    - festival
+    - menu executivo
+    - meal deal
+    - bundle
+    - platter
+    - family
+    - value meal
+  lanche:
+    - lanche
+    - hamburguer
+    - burguer
+    - sanduiche
+    - cachorro quente
+    - baguete
+    - esfiha
+    - tapioca
+    - crepe
+    - pastel
+    - burger
+    - sandwich
+    - hot dog
+    - wrap
+    - pizza
+    - taco
+    - burrito
+    - quesadilla
+    - panini
+    - sub
+  prato_principal:
+    - prato
+    - principal
+    - executivo
+    - massa
+    - risoto
+    - carne
+    - peixe
+    - frango
+    - feijoada
+    - sushi
+    - temaki
+    - combinado
+    - yakisoba
+    - salada
+    - marmita
+    - entree
+    - main
+    - pasta
+    - risotto
+    - steak
+    - beef
+    - chicken
+    - seafood
+    - fish
+    - salad
+    - bowl
+    - noodle
+    - curry
+    - rice
+    - roll
+    - plate
+
+default_category: prato_principal
+
+# Familias de refinamento.
+#
+# A secao da fonte e grosseira ("Drinks"), o nome do item e especifico ("Draft Beer").
+# Quando os dois caem em categorias DIFERENTES mas da MESMA familia, o nome vence --
+# 'Draft Beer' na secao 'Drinks' e bebida alcoolica.
+#
+# Fora de uma familia, a secao vence: 'Coffee Cake' na secao 'Desserts' e sobremesa,
+# nao bebida, mesmo o nome casando com 'coffee'. Sem essa assimetria, itens com nome
+# ambiguo migram para a categoria errada e o gerador passa a modelar preferencia sobre
+# um rotulo que nao corresponde ao que o item e.
+refinement_families:
+  - [bebida_nao_alcoolica, bebida_alcoolica]
+
+# Atributos binarios latentes, extraidos de `nome + descricao` normalizados.
+# Sao as dimensoes sobre as quais o gerador sintetico constroi preferencias -- por isso
+# precisam ser semanticamente reais, nao arbitrarias.
+attributes:
+  picante:
+    include: [picante, apimentad, pimenta, calabres, jalapeno, chili, sriracha, curry, buffalo,
+              spicy, hot sauce, habanero, cayenne, peri peri, szechuan, kimchi]
+  vegetariano:
+    include: [vegetarian, vegan, vegg, legumes, cogumelo, berinjela, abobrinha, grao de bico,
+              tofu, palmito, salada, mushroom, eggplant, chickpea, lentil, plant based,
+              impossible, beyond, garden]
+    # Um "hamburguer vegetariano com bacon" nao existe; o exclude evita falso positivo
+    # quando a descricao lista as opcoes de um combo.
+    exclude: [carne bovina, frango, bacon, calabresa, presunto, peixe, camarao, linguica,
+              costela, picanha, beef, chicken, pork, ham, shrimp, sausage, steak, turkey, anchovy]
+  alcoolico:
+    include: [cerveja, chopp, vinho, whisky, vodka, cachaca, licor, sake, espumante, aperol,
+              campari, ipa, lager, pilsen, beer, wine, whiskey, rum, gin, tequila, bourbon,
+              champagne, prosecco, stout, ale]
+    exclude: [sem alcool, zero alcool, nao alcoolic, non alcoholic, alcohol free, virgin,
+              root beer, ginger beer]
+  doce:
+    include: [doce, chocolate, caramelo, brigadeiro, morango, nutella, mel, leite condensado,
+              acucar, calda, sweet, sugar, honey, strawberry, vanilla, syrup, frosting, candy]
+  frito:
+    include: [frit, empanad, crocante, milanesa, tempura, croquete, bolinho, batata frita,
+              fried, crispy, breaded, batter, deep fried, french fries, nugget, tempura]
+  leve:
+    include: [salada, grelhad, light, fit, integral, natural, assado, low carb, sem gluten,
+              vapor, salad, grilled, steamed, fresh, lean, gluten free, whole grain, roasted]
+  compartilhavel:
+    include: [porcao, para dividir, compartilh, familia, gigante, tabua, 2 pessoas,
+              duas pessoas, serve, share, sharing, platter, family size, feeds, party,
+              for two, large]
+  quente:
+    include: [sopa, caldo, quente, fondue, ensopado, canja, soup, broth, stew, hot, chowder,
+              bisque, ramen, pho]
+  frio:
+    include: [gelado, frio, refrescante, sorvete, com gelo, congelado, ceviche, carpaccio,
+              cold, iced, chilled, frozen, refreshing, gazpacho, tartare]

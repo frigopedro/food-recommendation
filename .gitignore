@@ -1,0 +1,34 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+
+# Dados nunca vao para o git (scraping bruto, dumps publicos, parquets derivados).
+# A barra inicial ancora a regra na raiz: sem ela, `data/` casava tambem com
+# `src/foodrec/data/`, e o pacote que faz splits e features ficava fora do repositorio.
+/data/
+!/data/.gitkeep
+
+# Artefatos de treino e avaliacao. Os results.csv que sustentam as tabelas do artigo sao
+# copiados para /results/ por `make report` e esses sim vao para o git.
+/runs/
+/artifacts/
+*.pt
+*.ckpt
+
+# LaTeX
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
+paper/*.toc
+paper/*.synctex.gz
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.pdf
+paper/*.xdv
+
+.ipynb_checkpoints/

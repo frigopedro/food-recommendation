@@ -1,0 +1,67 @@
+# V2 -- V1 + efeitos de contexto. Nivel intermediario da ablacao.
+#
+# Liga as regras conjuntivas e a modulacao contextual por usuario, mas mantem pedidos de
+# item unico, exposicao uniforme e preferencia estatica.
+#
+# EXPECTATIVA: o Two-Tower abre vantagem clara sobre as baselines colaborativas, porque so
+# ele enxerga contexto. A baseline "popularidade por faixa horaria x dia" captura parte do
+# efeito -- justamente por isso ela e a comparacao interessante aqui, e nao a popularidade
+# global. O que ela nao captura sao as conjuncoes (quente E noite E fim de semana) nem a
+# heterogeneidade entre usuarios.
+
+version: synth_v2
+seed: 42
+
+mechanisms:
+  context_rules: true
+  user_context_modulation: true
+  basket_complementarity: false
+  satiation: false
+  exposure_bias: false
+  temporal_drift: false
+
+simulation:
+  n_users: 5000
+  d_z: 16
+  start_date: "2025-08-01"
+  end_date: "2026-07-31"
+  item_noise: 0.45
+  user_noise: 0.30
+  mean_orders_per_user: 22
+  repertoire_size: 6
+  exposure_fraction: 0.45
+  min_exposure: 5
+  max_exposure: 25
+  display_zipf_exponent: 1.1
+  # ---- calibracao das escalas de utilidade (documentar no relatorio) ----
+  #
+  # O ALVO DE CALIBRACAO CORRETO E A MARGEM ACIMA DA POPULARIDADE, nao o Gini.
+  #
+  # Primeira tentativa: calibrar `appeal_scale` para que o Gini caisse na faixa de
+  # datasets reais (0.5-0.6). Isso produziu Gini 0.54 e um experimento SEM PODER: o
+  # oracle marcava apenas 1.11x o Recall@1 da baseline de popularidade, ou seja, quase
+  # nada do que era predizivel dependia de personalizacao. O Two-Tower nao batia
+  # popularidade -- nao por limitacao do modelo, mas porque nao havia margem para ganhar.
+  #
+  # O Gini e um alvo enganoso porque e dirigido principalmente pelo VIES DE EXPOSICAO
+  # (`display_zipf_exponent`), nao pela qualidade intrinseca do item. Varrer taste/appeal
+  # move a margem sem quase mexer no Gini:
+  #
+  #   taste  appeal   Gini   pop r@1  oracle r@1   margem   razao
+  #     2.0     1.8   0.542   0.2176      0.2408   0.0232   1.11x   <- sem poder
+  #     2.0     0.8   0.494   0.1879      0.2353   0.0474   1.25x
+  #     3.0     0.8   0.555   0.1868      0.2455   0.0588   1.31x
+  #     3.0     0.4   0.545   0.1783      0.2415   0.0632   1.35x   <- escolhido
+  #
+  # `oracle / popularidade` e a razao de sinal: quanto do predizivel exige personalizacao.
+  # Abaixo de ~1.2x o experimento nao consegue distinguir um recomendador bom de uma
+  # contagem de frequencias, e qualquer conclusao sobre a arquitetura fica sem base.
+  taste_scale: 3.0
+  appeal_scale: 0.4
+  choice_temperature: 1.0
+  epsilon_random: 0.12
+  max_extra_items: 3
+  extra_item_prob: 0.45
+  satiation_weight: 3.0
+  satiation_halflife_days: 21.0
+  drift_per_month: 0.035

@@ -1,0 +1,72 @@
+# EXTREMO DENSO DA VARREDURA DE DENSIDADE (150 pedidos/usuario).
+#
+# Identico ao V3 em TUDO, exceto `mean_orders_per_user`. Ver configs/synth_medium.yaml
+# para a motivacao completa da varredura (22 -> 60 -> 150).
+#
+# Este e o ponto que da ao modelo dados de sobra por usuario. Se nem aqui o Two-Tower
+# separar-se da popularidade, a esparsidade esta descartada como explicacao.
+
+version: synth_dense
+seed: 42
+
+mechanisms:
+  context_rules: true              # regras conjuntivas (cerveja em noite quente de fds)
+  user_context_modulation: true    # produto triplo usuario x item x contexto
+  basket_complementarity: true     # pizza -> refrigerante
+  satiation: true                  # decaimento por consumo recente
+  exposure_bias: true              # conjunto de exposicao enviesado (MNAR)
+  temporal_drift: true             # random walk do gosto ao longo dos meses
+
+simulation:
+  n_users: 5000
+  d_z: 16
+  start_date: "2025-08-01"
+  end_date: "2026-07-31"
+
+  # Ruido idiossincratico do item: o dial de dificuldade da tarefa.
+  # 0.0 -> item perfeitamente descrito pelas features observaveis, tarefa trivial.
+  # Alto demais -> nenhum sinal sobra e nada bate popularidade.
+  item_noise: 0.45
+  user_noise: 0.30
+
+  mean_orders_per_user: 150
+  repertoire_size: 6              # quantos restaurantes o usuario "conhece"
+  exposure_fraction: 0.45         # fracao do cardapio efetivamente vista por pedido
+  min_exposure: 5
+  max_exposure: 25
+  display_zipf_exponent: 1.1      # forca do vies de popularidade na exposicao
+  # ---- calibracao das escalas de utilidade (documentar no relatorio) ----
+  #
+  # O ALVO DE CALIBRACAO CORRETO E A MARGEM ACIMA DA POPULARIDADE, nao o Gini.
+  #
+  # Primeira tentativa: calibrar `appeal_scale` para que o Gini caisse na faixa de
+  # datasets reais (0.5-0.6). Isso produziu Gini 0.54 e um experimento SEM PODER: o
+  # oracle marcava apenas 1.11x o Recall@1 da baseline de popularidade, ou seja, quase
+  # nada do que era predizivel dependia de personalizacao. O Two-Tower nao batia
+  # popularidade -- nao por limitacao do modelo, mas porque nao havia margem para ganhar.
+  #
+  # O Gini e um alvo enganoso porque e dirigido principalmente pelo VIES DE EXPOSICAO
+  # (`display_zipf_exponent`), nao pela qualidade intrinseca do item. Varrer taste/appeal
+  # move a margem sem quase mexer no Gini:
+  #
+  #   taste  appeal   Gini   pop r@1  oracle r@1   margem   razao
+  #     2.0     1.8   0.542   0.2176      0.2408   0.0232   1.11x   <- sem poder
+  #     2.0     0.8   0.494   0.1879      0.2353   0.0474   1.25x
+  #     3.0     0.8   0.555   0.1868      0.2455   0.0588   1.31x
+  #     3.0     0.4   0.545   0.1783      0.2415   0.0632   1.35x   <- escolhido
+  #
+  # `oracle / popularidade` e a razao de sinal: quanto do predizivel exige personalizacao.
+  # Abaixo de ~1.2x o experimento nao consegue distinguir um recomendador bom de uma
+  # contagem de frequencias, e qualquer conclusao sobre a arquitetura fica sem base.
+  taste_scale: 3.0
+  appeal_scale: 0.4
+
+  choice_temperature: 1.0
+  epsilon_random: 0.12            # 12% de escolhas puramente aleatorias
+
+  max_extra_items: 3
+  extra_item_prob: 0.45           # ~2.35 itens/pedido em media
+
+  satiation_weight: 3.0
+  satiation_halflife_days: 21.0
+  drift_per_month: 0.035

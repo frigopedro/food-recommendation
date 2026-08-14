@@ -1,0 +1,21 @@
+% gerado automaticamente -- NAO EDITAR A MAO
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+Modelo & 5-9 & 10-19 & 20+ \\
+\midrule
+Aleatório & 0.3442 & 0.2572 & 0.2645 \\
+Popularidade global & 0.5000 & 0.5463 & 0.5325 \\
+Item-kNN (co-ocorrência) & 0.4384 & 0.4378 & 0.4749 \\
+Histórico pessoal (repetição) & 0.5272 & 0.6230 & 0.6065 \\
+\textbf{Two-Tower (proposto)} & 0.5217 & 0.5444 & 0.5304 \\
+\quad ablação: sem contexto & 0.5236 & 0.5619 & 0.5506 \\
+\quad ablação: sem conteúdo & 0.5072 & 0.5374 & 0.5309 \\
+\textit{Oracle (teto de Bayes)} & 0.6757 & 0.7564 & 0.7459 \\
+\bottomrule
+\end{tabular}
+\caption{Cold-start de usuário: recall@10 por número de interações no treino. Faixas com menos de 30 consultas são omitidas.}
+\label{tab:coldstart}
+\end{table}

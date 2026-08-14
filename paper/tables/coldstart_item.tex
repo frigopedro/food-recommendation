@@ -1,0 +1,17 @@
+% gerado automaticamente -- NAO EDITAR A MAO
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Modelo & $n$ & recall@1 & recall@10 & ndcg@10 \\
+\midrule
+Aleatório & 3914 & 0.0304 & 0.2783 & 0.1705 \\
+Popularidade global & 3914 & 0.0653 & 0.3225 & 0.2393 \\
+\textbf{Two-Tower (proposto)} & 3914 & \textbf{0.0676} & \textbf{0.3264} & \textbf{0.2444} \\
+\quad ablação: sem conteúdo & 3914 & 0.0629 & 0.3191 & 0.2360 \\
+\bottomrule
+\end{tabular}
+\caption{Cold-start de item: consultas cujo alvo nunca apareceu no treino. A comparação relevante é com a ablação sem conteúdo, a única via de recuperação de uma entidade sem embedding de ID treinado.}
+\label{tab:coldstart-item}
+\end{table}

@@ -1,0 +1,35 @@
+% gerado automaticamente a partir de results/synth_v3.csv
+% NAO EDITAR A MAO -- regenerar com `make report`
+\begin{table}[!htb]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+& \multicolumn{4}{c}{Intra-restaurante} & \multicolumn{2}{c}{Global} \\
+\cmidrule(lr){2-5} \cmidrule(lr){6-7}
+Modelo & R@1 & IC 95\% & R@10 & Cov@10 & R@1 & R@10 \\
+\midrule
+Aleatório & 0.0270 & [0.0251, 0.0290] & 0.2733 & \textbf{0.9605} & 0.0002 & 0.0014 \\
+Popularidade global & 0.0962 & [0.0928, 0.0996] & 0.5331 & 0.1553 & 0.0085 & 0.0497 \\
+Popularidade por contexto & 0.0884 & [0.0851, 0.0919] & 0.5021 & 0.6651 & 0.0084 & 0.0520 \\
+Popularidade no restaurante & 0.0962 & [0.0928, 0.0996] & 0.5331 & 0.1553 & 0.0962 & 0.5331 \\
+Item-kNN (co-ocorrência) & 0.0719 & [0.0688, 0.0751] & 0.4729 & 0.8402 & 0.0161 & 0.1307 \\
+Histórico pessoal (repetição) & \textbf{0.1714} & [0.1677, 0.1755] & \textbf{0.6066} & 0.6884 & 0.0738 & 0.2384 \\
+Content-kNN taxonomia (máx) & 0.0744 & [0.0716, 0.0773] & 0.4547 & 0.8958 & 0.0129 & 0.1131 \\
+Content-kNN taxonomia (média) & 0.0509 & [0.0480, 0.0535] & 0.3872 & 0.8963 & 0.0032 & 0.0226 \\
+Content-kNN texto (máx) & 0.0871 & [0.0840, 0.0899] & 0.4700 & 0.9010 & 0.0151 & 0.1486 \\
+Content-kNN texto (média) & 0.0558 & [0.0530, 0.0585] & 0.3677 & 0.8808 & 0.0132 & 0.0692 \\
+Fusão: pop. + conteúdo & 0.1163 & [0.1131, 0.1204] & 0.5431 & 0.8908 & 0.0259 & 0.1803 \\
+Fusão: pop. + histórico & 0.1471 & [0.1433, 0.1510] & 0.6045 & 0.6819 & 0.0102 & 0.0672 \\
+Fusão: pop. + conteúdo + histórico & 0.1455 & [0.1420, 0.1494] & 0.5657 & 0.8827 & 0.0327 & 0.2127 \\
+\textbf{Two-Tower (proposto)} & 0.0948 & [0.0913, 0.0982] & 0.5309 & 0.1644 & 0.0926 & 0.5128 \\
+\quad ablação: sem contexto & 0.1014 & [0.0979, 0.1049] & 0.5509 & 0.1980 & \textbf{0.1010} & \textbf{0.5429} \\
+\quad ablação: sem conteúdo & 0.0959 & [0.0924, 0.0995] & 0.5310 & 0.1624 & 0.0941 & 0.5108 \\
+\midrule
+\textit{Oracle (teto de Bayes)} & 0.1816 & [0.1769, 0.1862] & 0.7461 & 0.8067 & 0.1816 & 0.7461 \\
+\bottomrule
+\end{tabular}
+\caption{Resultados em synth\_v3 nos dois protocolos, com IC de 95\% por bootstrap sobre as consultas na métrica de comparação principal. Melhor valor por coluna em negrito; o oracle fica fora da comparação porque delimita o teto alcançável.}
+\label{tab:results}
+\end{table}

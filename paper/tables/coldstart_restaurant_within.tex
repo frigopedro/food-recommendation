@@ -1,0 +1,17 @@
+% gerado automaticamente -- NAO EDITAR A MAO
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Modelo & $n$ & recall@1 & recall@10 & ndcg@10 \\
+\midrule
+Aleatório & 1132 & 0.0195 & 0.2154 & 0.1240 \\
+Popularidade global & 1132 & 0.0225 & 0.2202 & 0.1283 \\
+\textbf{Two-Tower (proposto)} & 1132 & \textbf{0.0319} & 0.2652 & 0.1630 \\
+\quad ablação: sem conteúdo & 1132 & 0.0261 & \textbf{0.2865} & \textbf{0.1717} \\
+\bottomrule
+\end{tabular}
+\caption{Cold-start de restaurante: consultas cujo alvo nunca apareceu no treino. A comparação relevante é com a ablação sem conteúdo, a única via de recuperação de uma entidade sem embedding de ID treinado. Ranqueamento restrito ao cardápio do restaurante da consulta: a pergunta é se o cardápio recém-cadastrado pode ser ordenado, não se ele é descoberto sozinho.}
+\label{tab:coldstart-restaurant-within}
+\end{table}

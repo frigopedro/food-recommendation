@@ -1,0 +1,75 @@
+seed: 42
+
+split:
+  val_frac: 0.10
+  test_frac: 0.10
+
+model:
+  embed_dim: 64
+  out_dim: 64
+
+  # Dimensoes das tabelas auxiliares. Ficavam fixas no codigo das torres; estao aqui para
+  # que a arquitetura inteira seja legivel num arquivo so.
+  restaurant_dim: 32       # embedding de restaurante, compartilhado pelas duas torres
+  cat_dim: 16              # embedding de categoria da taxonomia
+  text_proj_dim: 64        # projecao do embedding de sentenca (384-d) na torre de item
+
+  hidden: [256, 128]
+  dropout: 0.2
+  max_history: 20
+
+  # Dropout de ID: o mecanismo de cold-start. Zerando o embedding de ID em 20% dos
+  # exemplos, a rede aprende a operar sem ele -- e um item ou usuario novo em inferencia
+  # e apenas o caso limite disso, sem caminho de codigo especial.
+  id_dropout: 0.2
+
+  # Temperatura inicial (aprendivel). 0.05 e o valor usual para embeddings normalizados:
+  # com cosseno em [-1, 1], tau menor concentra a massa do softmax nos vizinhos proximos.
+  temperature: 0.05
+
+training:
+  epochs: 25
+  batch_size: 1024          # lotes maiores = mais in-batch negatives = sinal melhor
+  lr: 0.003
+  weight_decay: 0.00001
+  grad_clip: 1.0
+  patience: 4
+
+  # K da metrica de early stopping. DELIBERADAMENTE 1, nao 20: com cardapios de algumas
+  # dezenas de itens, Recall@20 satura (0.999 na segunda epoca) e para de distinguir um
+  # modelo de outro -- selecionar por ela e o mesmo que selecionar ao acaso. Recall@1 e
+  # mais ruidoso, mas e a unica metrica que continua discriminando nesse regime.
+  val_k: 1
+
+  log_q_correction: true    # Yi et al. 2019 -- corrige o vies de popularidade dos negativos
+  # Negativos uniformes do catalogo: DESLIGADOS.
+  # Junto com os in-batch, eles vem quase todos de outros restaurantes e sao
+  # trivialmente separaveis -- diluem o sinal que importa em vez de acrescentar.
+  n_extra_negatives: 0
+
+  # NEGATIVOS DIFICEIS: itens do MESMO restaurante do positivo.
+  #
+  # Sem isso, in-batch negatives amostram de todo o catalogo e quase todo negativo vem de
+  # outro restaurante -- trivialmente separavel. O modelo aprende "qual restaurante" e nao
+  # recebe gradiente para discriminar dentro do cardapio, que e a decisao real do produto
+  # (o restaurante ja e conhecido: o cliente escaneou o QR daquela mesa).
+  #
+  # Sintoma medido sem negativos dificeis: Two-Tower 0.1710 contra popularidade 0.1732 em
+  # Recall@1, capturando 0% de uma margem disponivel de 0.0588 ate o oracle.
+  # Alto de proposito. Com 8 negativos dificeis contra 1024 in-batch + 512 uniformes eles
+  # representavam 0.5% das colunas do softmax e nao mudavam nada -- medido: o modelo
+  # continuou empatando com popularidade. Em 48, com os uniformes desligados, a maioria
+  # das colunas passa a ser do MESMO cardapio e o objetivo de treino finalmente coincide
+  # com a tarefa avaliada: discriminar dentro do restaurante, que ja e conhecido.
+  n_hard_negatives: 48
+
+evaluation:
+  ks: [1, 5, 10, 20]
+  n_bootstrap: 1000
+  # Nao excluir itens ja consumidos: em comida, repetir o prato favorito e o comportamento
+  # normal, ao contrario de filmes. Excluir vistos destruiria o sinal mais forte do dominio.
+  exclude_seen: false
+
+ablations:
+  no_context: true          # isola o valor das features de contexto
+  no_content: true          # isola o valor do conteudo (e deve matar o cold-start de item)

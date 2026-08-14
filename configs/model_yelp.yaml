@@ -1,0 +1,77 @@
+# MODELO PARA A VALIDACAO EXTERNA (Yelp).
+#
+# Deriva de configs/model_synth.yaml. As divergencias abaixo NAO sao ajuste de
+# hiperparametro em busca de um numero melhor -- cada uma corrige uma premissa do config
+# sintetico que deixa de valer quando o "item" e o restaurante e nao o prato. Manter o
+# config sintetico intacto aqui produziria um experimento invalido, nao um experimento pior.
+#
+# A arquitetura, as dimensoes e o regime de treino sao os MESMOS. E isso que faz do Yelp
+# uma validacao da arquitetura: se as duas rodadas usassem modelos diferentes, um resultado
+# divergente nao distinguiria dominio de configuracao.
+
+seed: 42
+
+split:
+  val_frac: 0.10
+  test_frac: 0.10
+
+model:
+  embed_dim: 64
+  out_dim: 64
+
+  # Dimensoes das tabelas auxiliares. Ficavam fixas no codigo das torres; estao aqui para
+  # que a arquitetura inteira seja legivel num arquivo so.
+  restaurant_dim: 32       # embedding de restaurante, compartilhado pelas duas torres
+  cat_dim: 16              # embedding de categoria da taxonomia
+  text_proj_dim: 64        # projecao do embedding de sentenca (384-d) na torre de item
+
+  hidden: [256, 128]
+  dropout: 0.2
+  max_history: 20
+  id_dropout: 0.2
+  temperature: 0.05
+
+training:
+  epochs: 25
+  batch_size: 1024
+  lr: 0.003
+  weight_decay: 0.00001
+  grad_clip: 1.0
+  patience: 4
+
+  # DIVERGENCIA 1 -- k da metrica de early stopping.
+  # No sintetico, `val_k: 1` existe porque o protocolo intra-restaurante ranqueia algumas
+  # dezenas de itens e Recall@20 satura na segunda epoca. Aqui o ranqueamento e sobre o
+  # catalogo global de milhares de negocios, onde Recall@10 esta longe de saturar e e
+  # bem menos ruidoso que Recall@1 para selecionar modelo.
+  val_k: 10
+
+  log_q_correction: true    # Yi et al. 2019 -- corrige o vies de popularidade dos negativos
+
+  # DIVERGENCIA 2 -- negativos.
+  # No sintetico os negativos DIFICEIS sao itens do mesmo restaurante, porque a decisao
+  # real e "qual prato deste cardapio". No Yelp cada restaurante tem exatamente um item:
+  # o conjunto de negativos do mesmo restaurante e VAZIO, e pedir 48 deles nao teria
+  # sentido. A dificuldade passa a vir de negativos uniformes do catalogo, que aqui nao
+  # sao trivialmente separaveis -- todos os candidatos competem no mesmo espaco.
+  n_hard_negatives: 0
+  n_extra_negatives: 512
+
+evaluation:
+  ks: [1, 5, 10, 20]
+  n_bootstrap: 1000
+
+  # DIVERGENCIA 3 -- protocolos.
+  # O protocolo intra-restaurante e DEGENERADO aqui: mascarar os candidatos para o
+  # restaurante da query deixa um unico item, o proprio alvo, e todo modelo marcaria
+  # Recall@1 = 1.0. Nao e um resultado fraco, e um nao-resultado -- e entraria na tabela
+  # com a mesma aparencia de um numero legitimo.
+  protocols: [global]
+
+  # Repetir consumo e o comportamento normal em comida. No Yelp uma review repetida do
+  # mesmo negocio e rara, mas a decisao metodologica se mantem por consistencia.
+  exclude_seen: false
+
+ablations:
+  no_context: true          # isola o valor das features de contexto -- a hipotese central
+  no_content: true          # isola o valor do conteudo (categorias e texto do negocio)

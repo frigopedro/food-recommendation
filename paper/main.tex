@@ -1,0 +1,601 @@
+% Recomendacao de itens de cardapio com Two-Tower Neural Network
+% Pedro Maia Frigo -- 24202620863
+%
+% Tabelas e figuras sao GERADAS por `make report`. Nao editar tables/*.tex nem
+% figures/*.pdf a mao -- toda celula tem de ser rastreavel ate um runs/*/results.csv.
+
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+
+% Formatacao numerica pt-BR: separador de milhar por ponto, decimal por virgula.
+\sisetup{group-separator={.}, group-minimum-digits=4, output-decimal-marker={,}}
+
+% O relatorio tem oito tabelas grandes em quinze paginas. Com os defaults do LaTeX (no
+% maximo 2 floats no topo, 20% da pagina reservados a texto) elas nao cabem no fluxo, sao
+% adiadas e deixam paginas semivazias -- custou duas paginas do limite. Estes valores
+% permitem paginas mais densas em float sem mexer no layout do template da SBC.
+% As citacoes do estilo SBC sao caixas longas e inquebraveis ("[Adomavicius and Tuzhilin
+% 2011]" tem ~150pt). Quando uma cai no fim de uma linha justificada, o TeX prefere estourar
+% a margem a esticar os espacos, e o resultado invade a margem direita. Com folga de
+% emergencia ele estica a linha problematica em vez de transbordar.
+\emergencystretch=3em
+
+\setcounter{topnumber}{3}
+\setcounter{totalnumber}{5}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\bottomfraction}{0.85}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}
+
+\title{Recomendação Contextual de Itens de Cardápio Digital\\com Redes Two-Tower}
+
+\author{Pedro Maia Frigo\inst{1}}
+
+\address{Trabalho final da disciplina de Aprendizado Profundo\\
+  Matrícula 24202620863\\
+  \email{frigopedro22@gmail.com}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+  We study contextual recommendation of menu items for digital menus accessed by QR code, where
+  removing the waiter also removes the recommendation the waiter used to make. We train a
+  context-aware Two-Tower model on synthetic interactions generated over a real menu catalogue,
+  using real weather data. Because the generator parameters are known, we compute an oracle that
+  acts as an empirical Bayes ceiling. The result is negative: the model reaches 0.0948 Recall@1,
+  below a plain popularity baseline (0.0962) and far below a trivial repeat-purchase heuristic
+  (0.1714), which by itself captures 94\% of the oracle (0.1816). Comparing the two evaluation
+  protocols shows what the model actually learned, namely to identify the query restaurant rather
+  than to rank items within its menu. The density sweep also exposes the oracle's limit: because it
+  ignores satiety, the repeat-purchase baseline overtakes it once users have 60 or more orders.
+\end{abstract}
+
+\begin{resumo}
+  Este trabalho trata da recomendação de itens de cardápio em plataformas de menu digital acessadas
+  por QR code, nas quais a ausência do garçom elimina também a recomendação que ele fazia.
+  Treinamos um modelo Two-Tower sensível a contexto sobre interações sintéticas geradas a partir de
+  um catálogo real de cardápios, com dados climáticos reais. Como os parâmetros do gerador são
+  conhecidos, calculamos um oracle que funciona como teto de Bayes empírico. O resultado é
+  negativo: o modelo atinge 0,0948 de Recall@1, abaixo da popularidade simples (0,0962) e bem
+  abaixo de uma heurística trivial de repetição de pedido (0,1714), que sozinha captura 94\% do
+  oracle (0,1816). A comparação entre os dois protocolos revela o que o modelo de fato aprendeu:
+  identificar o restaurante da consulta, e não ordenar os itens do cardápio dele. A varredura de
+  densidade expõe ainda o limite do oracle, que por ignorar a saciedade é ultrapassado pela
+  repetição a partir de 60 pedidos por usuário.
+\end{resumo}
+
+\section{Descrição do problema}
+
+O Comies é uma plataforma de cardápio digital: o cliente escaneia um QR code na mesa, navega pelo
+cardápio, faz o pedido e paga pelo aplicativo. O ganho operacional é claro, mas tem um efeito
+colateral: sem o garçom, desaparece também a recomendação que ele fazia, aquela que apresenta o
+prato da casa, sugere a bebida que combina com o pedido e aumenta o ticket médio.
+
+Este trabalho reconstrói essa capacidade com um recomendador sensível a contexto. A tarefa é
+formulada como recuperação. Uma consulta é uma tripla $q = (u, r, c)$: o usuário $u$, o restaurante
+$r$ em que ele está sentado e o contexto $c$ (horário, dia da semana, temperatura e chuva), e
+queremos ordenar o cardápio de modo que os itens que o usuário vai pedir apareçam no topo. O
+restaurante é conhecido antes de qualquer recomendação, porque o QR code da mesa já o identifica, e
+isso reduz o espaço de candidatos de milhares de itens para algumas dezenas.
+
+A plataforma ainda não tem base de usuários, o que impõe duas restrições. A primeira é que as
+interações precisam ser simuladas. Um recomendador treinado e avaliado em dados produzidos pelo
+próprio autor corre o risco de apenas reaprender as regras da geração; a resposta a essa objeção é
+um oracle, construído a partir dos parâmetros conhecidos do gerador e medido sob o mesmo protocolo
+dos demais modelos. A segunda é que cold-start aqui é o caso comum: no primeiro dia de um
+restaurante novo, todo cliente e todo item são frios.
+
+As contribuições são: (i) um Two-Tower com contexto aplicado a cardápios digitais, avaliado nos dois
+protocolos; (ii) um gerador sintético com estrutura latente não observada e teto explícito; (iii)
+uma varredura de densidade por pedidos/usuário; e (iv) uma análise de cold-start de item, de
+usuário e de restaurante.\footnote{Código, configurações e CSVs que sustentam todas as tabelas em
+\url{https://github.com/frigopedro/food-recommendation}.}
+
+\paragraph{O que aprendi.} O resultado principal é negativo, e convém antecipá-lo. O Two-Tower
+perde para a popularidade simples e perde feio para uma heurística de uma linha: recomendar ao
+cliente o que ele já pediu antes. O oracle é o que torna esse fracasso interpretável. Com o teto em
+0,1816 e a heurística em 0,1714, restam 0,0102 para qualquer recomendador disputar. Sem essa
+referência eu teria lido o mesmo resultado como ``falta ajustar o modelo'' e gastado semanas em
+hiperparâmetros num problema que quase não tem folga.
+
+\section{Trabalhos relacionados}
+
+A arquitetura de codificador duplo se consolidou em recuperação de larga escala a partir do
+sistema de recomendação do YouTube \cite{covington2016youtube}, que separa uma etapa de
+recuperação barata de uma etapa de ranqueamento cara. O trabalho de \cite{yi2019sampling} trata do
+treino desse tipo de modelo com \emph{sampled softmax}: como os negativos são amostrados do
+próprio log de interações, itens populares aparecem como negativo com frequência desproporcional,
+e a correção $\log Q$ recupera em esperança o softmax sobre o catálogo completo. Adotamos as duas
+ideias.
+
+% A caixa de citacao do estilo SBC ("[Adomavicius and Tuzhilin 2011]") e inquebravel e nao cabe
+% no fim da primeira linha. A entrada curta abaixo e o que faz a quebra cair antes dela.
+O contexto tem tratamento sistemático em \cite{adomavicius2011context}, que formaliza a
+passagem da utilidade usuário $\times$ item para usuário $\times$ item $\times$ contexto. Dois
+resultados sobre avaliação nos afetam diretamente. Como mostra
+\cite{schnabel2016recommendations}, logs de interação são \emph{missing not at random},
+propriedade que o gerador reproduz de propósito; e métricas top-$K$ sobre uma amostra de
+candidatos são estimadores inconsistentes das exatas \cite{krichene2020sampled}, o que nos leva a
+ranquear o catálogo inteiro. No domínio de alimentação, \cite{majumder2019generating} explora
+preferências a partir de histórico de receitas, com conteúdo textual bem mais rico do que o de um
+cardápio.
+
+\section{Abordagem}
+
+\subsection{Arquitetura Two-Tower}
+
+Uma torre codifica a \emph{consulta} e outra codifica o \emph{item}. A pontuação é o produto
+interno entre as duas representações, ambas normalizadas em $L_2$ e divididas por uma
+temperatura $\tau$ aprendível:
+%
+\begin{equation}
+  s(q, i) \;=\; \frac{\langle \phi_q(q),\, \phi_i(i) \rangle}{\tau},
+  \qquad \lVert \phi_q(q) \rVert_2 = \lVert \phi_i(i) \rVert_2 = 1 .
+\end{equation}
+%
+Sem a normalização, a norma do embedding funciona como um termo de popularidade disfarçado, já
+que o modelo pode aumentar a pontuação de um item apenas esticando o vetor dele.
+
+A torre de consulta recebe o embedding de \texttt{user\_id}, o embedding do restaurante da consulta,
+a média dos embeddings dos até $L=20$ itens consumidos anteriormente, o vetor de contexto e quatro
+variáveis numéricas do usuário (ticket médio, número de pedidos, dias desde o último pedido e um
+indicador de usuário conhecido, calculadas apenas sobre o treino). A torre de item recebe o
+embedding de \texttt{item\_id}, o do restaurante, a categoria canônica, atributos binários derivados
+do texto, o preço relativo ao próprio cardápio e a projeção do embedding textual de nome e
+descrição. Cada torre é um MLP de duas camadas ocultas.
+
+\paragraph{Contexto na torre de consulta.} O mesmo usuário numa sexta à noite é uma consulta
+diferente do mesmo usuário numa terça ao meio-dia, enquanto o item permanece o mesmo. Manter o
+contexto na torre de consulta preserva a propriedade que torna a arquitetura viável em produção:
+os embeddings de item podem ser pré-computados e indexados. Com contexto do lado do item, cada
+consulta exigiria recodificar o catálogo.
+
+\paragraph{Restaurante da consulta.} Como o cliente escaneia o QR code antes de qualquer
+recomendação, o estabelecimento é conhecido no instante da inferência e entra na torre de
+consulta como feature de primeira ordem. Na primeira versão do modelo essa variável estava
+ausente, e o efeito foi grande o suficiente para inverter a comparação com as baselines
+(Seção~\ref{sec:licoes}).
+
+As tabelas de embedding de item e de restaurante são compartilhadas entre as duas torres: o
+histórico é uma sequência de itens, e uma segunda tabela gastaria parâmetros sem deixar o sinal do
+histórico refinar a representação do item.
+
+\subsection{Função de perda e amostragem de negativos}
+
+O treino usa \emph{sampled softmax} com negativos in-batch: para cada consulta do lote, os itens
+positivos das demais linhas servem de negativos. Como os lotes vêm do log de interações, um item
+aparece como negativo com probabilidade proporcional à sua popularidade, e o modelo aprende a
+rebaixar exatamente os itens que deveria recomendar; subtrair $\log p(i)$ do logit corrige o viés
+\cite{yi2019sampling}.
+
+Aos negativos in-batch somam-se negativos difíceis amostrados do mesmo restaurante do positivo. Sem
+eles, quase todo negativo in-batch vem de outro estabelecimento e é trivialmente separável, de modo
+que o modelo aprende a tarefa fácil (``qual restaurante'') e recebe pouco gradiente para a que
+interessa ao produto (``qual item deste cardápio''). A quantidade importa: poucos negativos
+difíceis, diluídos entre um milhar de colunas in-batch, deixam o objetivo dominado pela tarefa
+fácil.
+
+\subsection{Cold-start por dropout de ID}
+
+Durante o treino, os embeddings de \texttt{item\_id} e de \texttt{user\_id} são zerados com
+probabilidade $p=0{,}2$, com máscara sorteada por exemplo e não por dimensão, já que o objetivo é
+simular uma entidade desconhecida inteira. Com isso, em inferência um item recém-cadastrado ou um
+cliente que acabou de sentar entram com o ID zerado e percorrem o mesmo caminho de código, sem ramo
+condicional nem modelo de fallback que possa divergir do principal.
+
+\subsection{Catálogo de itens}
+
+O substrato de itens deveria vir de cardápios brasileiros reais. Não veio, e o motivo merece
+registro. O iFood e o Anota~AI respondem 403 por proteção Cloudflare, e contorná-la exigiria
+evasão deliberada de detecção de robôs; o DeliveryDireto proíbe no \texttt{robots.txt} justamente
+o endpoint do cardápio; o aiqfome só o expõe dentro de uma sessão com endereço definido.
+
+A fonte adotada foi um \emph{dump} público de cardápios do Uber Eats, coletado por terceiros e
+distribuído para uso em pesquisa. Após normalização, o catálogo tem \num{6180} itens em \num{96}
+restaurantes de \num{61} cidades, com mediana de \num{53} itens por cardápio. Cada item recebe
+uma categoria canônica de um conjunto de oito, atributos binários extraídos por regras sobre nome
+e descrição, preço normalizado dentro do próprio cardápio e um embedding textual de \num{384}
+dimensões produzido pelo modelo de sentenças de \cite{reimers2019sentencebert}, na variante
+multilíngue. A escolha é por antecipação: o catálogo atual e o Yelp estão em inglês, mas um export
+futuro do Comies estará em português.
+
+A limitação é evidente: são cardápios americanos, e preços, tamanho de cardápio e composição de
+categorias não correspondem ao mercado brasileiro. O que o catálogo fornece é uma estrutura
+realista de itens, e é sobre ela que as interações são simuladas.
+
+\subsection{Gerador sintético}
+\label{sec:gerador}
+
+A utilidade de um item $i$ para um usuário $u$ num contexto $c$ agrega:
+
+\begin{itemize}
+  \item \textbf{fatores latentes não observados}, $\langle z_u, z_i \rangle$, com ruído nos dois
+        lados. O modelo nunca vê $z_u$ nem $z_i$, apenas as consequências deles nas escolhas;
+  \item \textbf{regras de contexto conjuntivas}, do tipo ``cerveja recebe bônus quando está quente
+        \emph{e} é noite \emph{e} é fim de semana''. A conjunção é deliberada: uma regra que dispara
+        sempre seria capturada por uma contagem marginal;
+  \item \textbf{modulação contextual por usuário}, um produto triplo usuário $\times$ item
+        $\times$ contexto, que impede que o efeito do contexto seja igual para todos;
+  \item \textbf{complementaridade de cesta}, \textbf{saciedade} com decaimento exponencial por
+        consumo recente e \textbf{deriva temporal} do gosto;
+  \item \textbf{viés de exposição}: o conjunto oferecido a cada pedido é uma amostra enviesada por
+        popularidade do cardápio, o que torna os dados \emph{missing not at random}
+        \cite{schnabel2016recommendations};
+  \item \textbf{qualidade intrínseca do item}. Sem ela todo cardápio teria popularidade quase
+        uniforme, a baseline ficaria artificialmente fraca e o ganho do modelo sairia inflado.
+\end{itemize}
+
+A calibração das escalas relativas foi empírica. O alvo certo acabou sendo a \emph{margem} entre a
+melhor baseline e o teto; o coeficiente de Gini da popularidade, que era o candidato óbvio, não
+serve. O Gini é dirigido pelo viés de exposição, e a margem se move bastante sem que ele saia do
+lugar. Calibrar por ele teria produzido um experimento sem poder estatístico.
+
+\subsection{Contexto climático real}
+
+O contexto temporal vem do próprio timestamp. O climático, faixa de temperatura e ocorrência de
+chuva, vem do arquivo histórico ERA5 servido pela API Open-Meteo \cite{openmeteo}, consultado por
+coordenada e hora, o que dá \num{534360} linhas-hora nas \num{61} cidades do período simulado. Usar
+clima real nos dois datasets foi uma decisão metodológica: com clima simulado, a hipótese
+``contexto climático melhora a recomendação'' seria circular por construção.
+
+\subsection{Validação externa: Yelp Open Dataset}
+
+A validação externa usa o Yelp Open Dataset \cite{yelpdataset}, restrito a negócios de
+alimentação de duas cidades (Filadélfia e Nova Orleans). Reviews com nota igual ou superior a
+quatro estrelas são tratadas como interações positivas implícitas, e aplica-se um corte $K$-core
+iterativo de cinco interações por usuário e por item. Sobram \num{253777} interações de
+\num{21627} usuários em \num{5393} negócios, entre janeiro de 2015 e janeiro de 2022. O clima
+real é anexado pela mesma função usada no conjunto sintético e cobre 100\% das interações; o
+pipeline aborta abaixo de 90\% de cobertura, porque um dataset sem clima treinaria e avaliaria
+normalmente e produziria um ``o contexto não ajuda'' sem que houvesse contexto.
+
+Uma diferença de granularidade precisa ficar clara: no Yelp o item é o restaurante, não o prato.
+O conjunto valida a arquitetura e as features contextuais, mas não a granularidade em que o Comies
+opera. Duas consequências se propagam ao protocolo. O intra-restaurante é degenerado
+ali, porque restringir os candidatos ao restaurante da consulta deixaria um único item, então só o
+global é avaliado; e os negativos difíceis ``do mesmo restaurante'' formam um conjunto vazio, de
+modo que a dificuldade vem de negativos uniformes do catálogo.
+
+\subsection{Protocolo experimental}
+
+\paragraph{Split temporal.} O corte entre treino, validação e teste é feito por quantil de tempo,
+com o treino no passado e o teste no futuro; um split aleatório deixaria o modelo observar o futuro
+e inflaria todas as métricas. O corte por quantil de interações, em vez de divisão do calendário em
+partes iguais, mantém os três conjuntos com massa comparável quando o volume cresce ao longo do
+período.
+
+\paragraph{Histórico causal.} O histórico anexado a cada consulta contém apenas interações
+anteriores ao timestamp dela. É um ponto onde o vazamento é fácil de introduzir e difícil de notar
+depois: basta agregar o histórico do usuário uma vez e reutilizá-lo em todas as consultas dele para
+que as métricas subam sem que nada quebre. Esse histórico é construído sobre o dataset completo, e
+não apenas sobre o teste, porque em produção o sistema conhece os pedidos de dezembro ao recomendar
+em janeiro.
+
+\paragraph{Consultas no nível do pedido.} Os itens relevantes de uma consulta são todos os do
+pedido. É a formulação que corresponde ao produto: o Comies recomenda quando o cliente abre o
+cardápio, antes de ele escolher o primeiro item.
+
+\paragraph{Dois protocolos.} No \emph{global}, os candidatos são todos os itens do catálogo. No
+\emph{intra-restaurante}, são apenas os itens do restaurante da consulta, que é o cenário real do
+Comies. Nenhuma métrica é calculada sobre negativos amostrados \cite{krichene2020sampled}; nesta
+escala, ranquear o catálogo inteiro é pagável. As tabelas reportam Recall@$K$, NDCG@$K$ e
+Coverage@$K$, com intervalo de confiança de 95\% por bootstrap sobre as consultas na métrica
+principal, o Recall@1.
+
+\paragraph{Escolha da métrica.} No intra-restaurante os candidatos são algumas dezenas, e Recall@10
+fica quase degenerado: mesmo o ranqueador aleatório atinge valores altos por listar uma fração
+grande do cardápio. Recall@1 é mais ruidoso, mas continua discriminando nesse regime, e por isso é
+a métrica de seleção e de comparação principal.
+
+\subsection{Baselines}
+
+Comparamos contra um ranqueador aleatório, popularidade global, por contexto e dentro do
+restaurante, histórico pessoal, um Item-kNN por coocorrência \cite{sarwar2001item}, kNNs de conteúdo
+(por texto e por taxonomia) e fusões dessas fontes, mais duas ablações do próprio Two-Tower. Como
+cada item pertence a um único restaurante, sob o protocolo intra-restaurante a popularidade global
+mascarada e a popularidade no restaurante produzem o mesmo ranqueamento.
+
+\subsection{O oracle como teto de Bayes}
+\label{sec:oracle}
+
+Como os parâmetros do gerador são conhecidos, construímos o recomendador ótimo, que ranqueia
+usando a distribuição de escolha verdadeira, e medimos o Recall dele sob exatamente o mesmo
+protocolo aplicado aos demais modelos. Há dois desfechos possíveis. Se o Two-Tower chega perto do
+oracle, a tarefa está saturada, o Recall deixou de discriminar entre arquiteturas e a resposta
+correta é regerar os dados com mais ruído. Se o Two-Tower fica muito abaixo, existe estrutura real
+que o modelo não capturou, e o \emph{gap} quantifica quanto da tarefa permanece em aberto.
+
+A especificação exigiu um refinamento. Predizer a \emph{preferência} não basta: a métrica avalia a
+\emph{escolha observada}, e o gerador oferece a cada pedido apenas um subconjunto enviesado do
+cardápio, onde o item preferido muitas vezes nem estava disponível. Pelo mesmo motivo o
+oracle restringe seus candidatos ao cardápio do restaurante da consulta nos dois protocolos: um
+item de outro estabelecimento tem probabilidade zero de ser escolhido.
+
+Resta uma limitação que precisa ficar declarada antes dos resultados: o oracle ranqueia o primeiro
+item do pedido a partir de utilidade e exposição, mas não observa a cesta parcial nem o estado de
+saciedade. Ele é ótimo para a parte da escolha que não depende do consumo recente e cego para a que
+depende. Enquanto essa segunda parte é pequena ele funciona como teto, e a Seção~\ref{sec:densidade}
+mostra o ponto em que deixa de funcionar.
+
+\section{Resultados}
+
+\input{tables/results_main.tex}
+
+O resultado principal no dataset de referência é negativo. Sob o protocolo intra-restaurante, o
+Two-Tower atinge Recall@1 de 0,0948, abaixo da popularidade simples (0,0962) e bem abaixo da
+melhor baseline, que é o histórico pessoal com 0,1714. Uma heurística de uma linha, recomendar o
+que o cliente já pediu antes, supera o modelo proposto por 81\%.
+
+O oracle dá a medida certa do fracasso. Ele marca 0,1816. A margem entre a melhor baseline e o teto
+é, portanto, de 0,0102: quase tudo que é predizível neste gerador é repetição de pedido, e o
+histórico pessoal sozinho captura 94\% disso.
+
+A comparação entre os dois protocolos localiza a falha. Restringir os candidatos ao cardápio
+multiplica o Recall@1 da popularidade por onze (de 0,0085 para 0,0962), o do Item-kNN por quatro e
+o do histórico pessoal por dois; no Two-Tower a mesma restrição não muda nada (0,0926 global contra
+0,0948 intra-restaurante). O modelo já ranqueia como se o cardápio estivesse restrito: aprendeu a
+identificar o restaurante, não a ordenar os itens dentro dele. É o modo de falha que a
+Seção~\ref{sec:gerador} antecipa ao justificar os negativos difíceis. Sem pressão suficiente, a
+rede resolve ``qual restaurante'' e deixa para trás a pergunta que interessa ao produto.
+
+O \emph{Coverage}@10 confirma: o Two-Tower cobre 0,164 do catálogo contra 0,155 da popularidade e
+0,807 do oracle, ou seja, recomenda quase o mesmo conjunto para todos. E a \emph{ablação sem
+contexto supera o modelo completo}: 0,1014 contra 0,0948, com intervalos quase disjuntos
+([0,0979, 0,1049] e [0,0913, 0,0982]). O bloco de contexto está custando capacidade sem entregar
+sinal. A ablação sem conteúdo também fica acima (0,0959), mas por 0,0011 e com os intervalos
+praticamente sobrepostos, o que não sustenta a mesma conclusão.
+
+\subsection{Ablação do gerador}
+\label{sec:ablacao}
+\input{tables/ablation_generator.tex}
+
+As três versões formam um desenho aninhado: os parâmetros de simulação são idênticos, inclusive os
+22 pedidos por usuário, e apenas os mecanismos são ligados progressivamente. V1 é linear, estático
+e de exposição uniforme; V2 acrescenta as regras conjuntivas de contexto e a modulação contextual
+por usuário; V3 acrescenta viés de exposição, saciedade, complementaridade de cesta e deriva
+temporal. A expectativa registrada ao desenhar o experimento era que o ganho do Two-Tower crescesse
+de V1 para V3, com mais estrutura aprendível. O ganho é negativo nas três versões, e piora:
+$-0{,}0147$ em V1, $-0{,}0145$ em V2 e $-0{,}0767$ em V3.
+
+A queda concentrada na transição V2$\rightarrow$V3 não é o modelo piorando. O Two-Tower cai pouco
+(de 0,0987 para 0,0948); o que muda é a baseline, porque o histórico pessoal salta de 0,1056 para
+0,1714. Os mecanismos de V3 tornam a escolha \emph{mais repetitiva}: com o viés de exposição, o
+conjunto oferecido a cada pedido é uma amostra enviesada por popularidade, então o cliente
+reencontra os mesmos itens e volta a pedi-los. O oracle cai junto (de 0,2473 para 0,1816) porque a
+escolha passa a depender da disponibilidade e não só da preferência, e é essa queda que fecha a
+margem entre baseline e teto. Introduzimos quatro mecanismos para tornar a tarefa mais realista e
+o efeito líquido foi concentrar quase todo o sinal predizível num único fator trivial, o que é uma
+combinação ruim para medir arquitetura.
+
+Como verificação lateral, a ablação de contexto se comporta na direção esperada entre V1 e V2. Em
+V1, cujo gerador não tem nenhum efeito de contexto, as features contextuais prejudicam
+($-0{,}0027$); em V2, que os introduz, elas passam a ajudar ($+0{,}0033$). As magnitudes são
+pequenas, mas o sinal inverte junto com o mecanismo que o justifica, que é o comportamento
+esperado de uma ablação bem posta. Em V3 o sinal volta a ser negativo ($-0{,}0066$), e a
+Seção~\ref{sec:contexto} trata disso. A ablação de conteúdo segue o mesmo padrão: as features de
+texto ajudam em V1 ($+0{,}0128$) e V2 ($+0{,}0113$), e deixam de ajudar em V3 ($-0{,}0011$).
+
+\subsection{Densidade de interações por usuário}
+\label{sec:densidade}
+
+Uma explicação para o colapso não envolve nem a arquitetura nem o gerador: o modelo estima o
+embedding de usuário a partir de poucas observações ruidosas, enquanto o oracle conhece $z_u$
+exatamente. Se o erro de estimação consome a margem inteira, recuar para a popularidade é o
+comportamento ótimo sob essa incerteza. Para testar isso geramos dois datasets idênticos ao de
+referência exceto por \texttt{mean\_orders\_per\_user}, variando-o entre 22, 60 e 150.
+
+\input{tables/density.tex}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.82\textwidth]{figures/density_sweep.pdf}
+  \caption{Varredura de densidade. À esquerda, os níveis absolutos; à direita, a distância do
+           Two-Tower para a melhor baseline, que aumenta com a densidade.}
+  \label{fig:density}
+\end{figure}
+
+A hipótese se confirma em parte: o Two-Tower melhora com a densidade (0,0948, 0,0982 e 0,1022) e
+passa a superar a popularidade a partir de 60 pedidos por usuário, que se degrada no sentido oposto
+(0,0962, 0,0930 e 0,0877), com o \emph{Coverage}@10 subindo de 0,164 para 0,228. A escassez de
+evidência por usuário era parte real do problema.
+
+Mas ela não explica o fracasso: a distância para a melhor baseline \emph{aumenta}, de $-0{,}0767$
+com 22 pedidos para $-0{,}0930$ com 60 e $-0{,}1250$ com 150, porque o histórico pessoal cresce de
+0,1714 para 0,2272 no mesmo intervalo. Cada pedido a mais alimenta melhor a heurística de repetição
+do que a rede.
+
+\paragraph{O oracle deixa de ser um teto.} O histórico pessoal ultrapassa o oracle com 60 pedidos
+por usuário (0,1911 contra 0,1737) e com 150 (0,2272 contra 0,1638), o que é impossível para um
+recomendador ótimo. A causa está declarada
+na própria implementação, e a Seção~\ref{sec:oracle} já a antecipa: o oracle não observa o estado
+de saciedade, então é ótimo para a parte estática da escolha e cego para a que depende do consumo
+recente. Quanto mais pedidos por usuário, maior o peso dessa parte, e o oracle cai (0,1816, 0,1737,
+0,1638) enquanto quem usa o histórico observado sobe. Com 22 pedidos a limitação ainda não aparece,
+e as comparações do dataset de referência seguem válidas.
+
+\subsection{Efeito das features de contexto}
+\label{sec:contexto}
+\input{tables/context_slices.tex}
+
+As features de contexto são o segundo resultado negativo do trabalho. No dataset de referência
+elas não apenas deixam de ajudar, elas atrapalham: a Tabela~\ref{tab:context-slices} mostra
+$-0{,}0059$ de Recall@1 na fatia em que alguma regra de contexto dispara, $-0{,}0081$ na fatia em
+que nenhuma dispara e $-0{,}0066$ no agregado.
+
+O contraste entre as duas primeiras linhas descarta a leitura otimista. Se o modelo estivesse
+usando o contexto e apenas pagando um custo de capacidade, o prejuízo se concentraria onde o
+contexto é irrelevante; a perda é praticamente a mesma nas duas fatias, e um pouco maior justamente
+onde nenhuma regra dispara. As features contextuais entram como ruído em todas as consultas.
+
+A explicação mais provável está no gerador. As regras de contexto são conjuntivas por decisão de
+projeto (``cerveja: quente \emph{e} noite \emph{e} fim de semana'') e miram atributos raros, já que
+itens alcoólicos são 6,4\% do catálogo e itens quentes 4,1\%, então o efeito condicional pode ser
+grande e quase invisível na média. Além disso o sinal em V3 é dominado por repetição, e o contexto
+compete com um fator muito mais forte. Aumentar os pesos das regras até o efeito aparecer seria
+ajustar o gerador para produzir o resultado desejado.
+
+Repetimos a medida no ponto mais denso da varredura, onde o modelo já personaliza mais. O prejuízo
+desaparece sem que nenhum ganho tome o lugar dele: $+0{,}0002$ onde alguma regra dispara,
+$-0{,}0010$ onde nenhuma dispara e $-0{,}0002$ no agregado. O sinal ao menos passa a se concentrar
+na fatia certa, mas as três magnitudes são pequenas demais para sustentar qualquer afirmação. As
+features de contexto, como estão implementadas, custam capacidade quando os dados são escassos e
+não entregam nada quando são abundantes.
+
+\subsection{Cold-start}
+\input{tables/coldstart.tex}
+
+A curva de cold-start de usuário precisa ser lida com cuidado, porque as faixas são muito
+desbalanceadas: 46 consultas de teste entre 5 e 9 interações, 544 entre 10 e 19 e 12.131 com 20 ou
+mais. Na faixa mais esparsa uma diferença de 0,02 em Recall@10 corresponde a uma única consulta, e
+nenhuma comparação entre modelos ali é distinguível de variação amostral.
+
+A faixa densa reforça o resultado principal. Com 20 ou mais interações o Two-Tower marca 0,5304 de
+Recall@10 contra 0,5325 da popularidade e 0,6065 do histórico pessoal, cuja vantagem cresce com o
+número de interações (de 0,5272 para 0,6065). A assimetria entre as faixas vem do desenho, e a
+varredura da Seção~\ref{sec:densidade} responde melhor a essa pergunta.
+
+\input{tables/coldstart_item.tex}
+
+O cold-start de item exige retreino: 927 itens (15\% do catálogo) saem do treino mas continuam no
+catálogo, para permanecerem recuperáveis. É a situação de um prato recém-cadastrado, sem embedding
+de ID treinado, cuja única via de recuperação é a torre de conteúdo.
+
+O que interessa é o contraste com a ablação sem conteúdo, e esta é a única medida do trabalho em
+que a torre de conteúdo aparece na direção certa em todas as métricas: o modelo completo marca
+0,0676 de Recall@1 contra 0,0629 da variante sem conteúdo, e 0,3264 de Recall@10 contra 0,3191,
+com as duas superando a popularidade (0,0653 e 0,3225).
+
+As margens são pequenas (0,0047 de Recall@1 sobre 3.914 consultas, sem intervalos estimados), então
+sustentamos a direção, não a magnitude. O conteúdo contribui alguma coisa exatamente onde deveria,
+em itens sem embedding de ID. Em nenhum outro lugar.
+
+\input{tables/coldstart_restaurant_within.tex}
+
+O cold-start de restaurante é o cenário de \emph{onboarding} de um cliente novo, em que 10\% dos
+estabelecimentos são removidos do treino com seus cardápios inteiros, e exige duas medidas. Sob
+ranqueamento global ela é degenerada: o Recall@1 é 0,0000 para todos os modelos, inclusive o
+aleatório, e o Recall@10 equivale a cerca de dois acertos em 1132 consultas. A tarefa é impossível
+por construção, e o que ela informa é sobre o produto: um restaurante recém-cadastrado não é
+descoberto espontaneamente pela recuperação, e sem exposição inicial explícita o cardápio novo
+permanece invisível.
+
+A Tabela~\ref{tab:coldstart-restaurant-within} mede a pergunta acionável do \emph{onboarding}, em
+que o cliente já abriu a página do restaurante novo e a questão é se o cardápio dele pode ser
+ordenado. Aqui os candidatos são restritos ao estabelecimento da consulta, como na interface real,
+e a medida deixa de ser degenerada: o Two-Tower marca 0,0319 de Recall@1 contra 0,0225 da
+popularidade e 0,0195 do aleatório, num estabelecimento do qual o sistema nunca viu um pedido. A
+vantagem, porém, vale só para a primeira posição: a ablação sem conteúdo fica atrás em Recall@1
+(0,0261) e à frente em Recall@10 (0,2865 contra 0,2652) e em NDCG@10 (0,1717 contra 0,1630). Com
+1.132 consultas e sem IC nessas colunas, o que a tabela sustenta é que o cardápio novo pode ser
+ordenado, e não qual variante o ordena melhor.
+
+\subsection{Validação externa}
+\input{tables/results_yelp.tex}
+
+No Yelp o quadro muda. O Two-Tower fica em 0,0065 de Recall@1 e 0,0485 de Recall@10, à frente do
+histórico pessoal (0,0060) e da popularidade (0,0036) e empatado com o Item-kNN (0,0067). É o único
+dataset em que o modelo não perde para a repetição, pela razão esperada: sem cardápio, cada usuário
+visita cada negócio poucas vezes e repetir a última escolha deixa de ser um palpite forte. Isso
+sustenta que o fracasso no sintético é propriedade do regime gerado, e não da arquitetura.
+
+O que não muda é a ablação de conteúdo: a variante sem as features de texto marca 0,0074 de
+Recall@1 e 0,0239 de NDCG@10, à frente do modelo completo, repetindo o padrão do sintético num
+conjunto que não produzimos. Já a ablação de contexto fica atrás (0,0060), a primeira vez em todo o
+trabalho que as features contextuais aparecem ajudando, ainda que dentro do ruído.
+
+Duas ressalvas: a granularidade continua sendo a do restaurante, e os valores absolutos são baixos
+para todos os modelos porque o protocolo é global sobre 5.393 candidatos, sem a restrição de
+cardápio que torna a tarefa tratável no sintético.
+
+\section{Lições aprendidas}
+\label{sec:licoes}
+
+\paragraph{As baselines foram o que definiu o trabalho.} Dois episódios ensinaram a mesma coisa. No
+primeiro, eu tinha omitido o restaurante da consulta da torre de consulta, e uma baseline de
+popularidade que conhecia o restaurante superava largamente um Two-Tower que não o conhecia; passei
+um tempo procurando o problema no treino antes de perceber que os dois lados não tinham acesso à
+mesma informação. No segundo, eu comparava apenas contra popularidade e Item-kNN, e a leitura era
+``o modelo empata com a popularidade''; ao acrescentar histórico pessoal e as fusões, a mesma
+execução passou a dizer que o modelo perde para uma heurística de uma linha por 81\%. Nada no
+modelo mudou, mudou o que eu estava disposto a comparar.
+
+\paragraph{Um resultado bom demais era vazamento.} A primeira execução da validação externa deu
+0,5525 de Recall@1 no Yelp sobre 5.393 candidatos, contra 0,0067 do Item-kNN. No Yelp o item
+\emph{é} o restaurante, e o pipeline atribuía \texttt{restaurant\_id = business\_id}: como a torre de
+consulta recebe o restaurante e as duas torres compartilham a tabela de embedding, o modelo só
+precisava casar um vetor com ele mesmo. O que denunciou não foi o número do modelo, e sim o de uma
+baseline: a popularidade dentro do restaurante marcou 1,0000 exatos em todas as métricas, e nenhum
+recomendador acerta sempre. Um número impossível numa linha que ninguém está tentando defender é
+mais fácil de enxergar do que um número apenas otimista na linha do método proposto. A correção foi
+um restaurante sentinela único, com teste de regressão.
+
+\paragraph{Meu teto de Bayes não era um teto.} A especificação do oracle deu trabalho duas vezes. Na
+primeira, ele ranqueava por utilidade e ficava abaixo da popularidade, o que é impossível para um
+recomendador ótimo: predizia preferência, e a métrica avalia escolha observada. A segunda apareceu
+só na varredura de densidade, em que o histórico pessoal fica \emph{acima} do oracle com 60 e com
+150 pedidos por usuário. De novo o erro estava na minha especificação, e de novo a causa já estava
+escrita no meu próprio código como limitação declarada: o oracle não observa o estado de saciedade.
+
+O que me salvou de publicar a inconsistência foi uma decisão tomada muito antes: o gerador de
+tabelas se recusa a imprimir uma fração de margem negativa. A célula veio vazia, fui olhar por quê,
+e o problema apareceu. Vale escrever geradores de tabela que falham em vez de calcular.
+
+\paragraph{A hipótese que não se confirmou.} Eu esperava que o ganho do Two-Tower crescesse à
+medida que o gerador ficasse mais rico, porque haveria mais estrutura para aprender, e aconteceu o
+contrário. Os quatro mecanismos de V3 foram acrescentados para tornar a tarefa mais realista, e o
+efeito líquido foi concentrar quase todo o sinal predizível em repetição: com o viés de exposição o
+cliente reencontra os mesmos itens e volta a pedi-los. Tornei a tarefa mais difícil de aprender e
+mais fácil de acertar por repetição ao mesmo tempo, que é a combinação que não serve para medir
+arquitetura. A varredura de densidade fechou o argumento: mais dados aumentam a diferença para a
+baseline em vez de reduzi-la.
+
+\paragraph{Por que a rede não captura repetição.} A explicação mais provável é a forma como o
+histórico entra na torre de consulta: uma \emph{média} dos embeddings dos até 20 itens anteriores,
+que preserva o ``tipo'' de coisa que o usuário costuma pedir e destrói a identidade de cada item,
+que é o que uma heurística de repetição usa. Não testei a hipótese.
+
+\paragraph{O que eu faria diferente.} Implementaria as baselines triviais antes de qualquer rede;
+foram elas que definiram o tamanho real do problema. Calibraria o gerador pela margem entre
+baseline e oracle desde o começo, em vez de pelo Gini. Trocaria a média do histórico por atenção
+sobre os itens anteriores. Ligaria os quatro mecanismos de V3 um a um. Estimaria intervalo de
+confiança para todas as métricas, não só para o Recall@1: sem eles fiquei sem como separar
+$-0{,}0066$ de ruído de execução nas fatias de contexto. E trataria o viés de exposição no treino,
+com pesos de propensão \cite{schnabel2016recommendations}.
+
+\paragraph{Limitações.} As interações são sintéticas; o oracle e a validação externa reduzem a
+objeção, não a eliminam. O catálogo é de cardápios americanos, e o Yelp opera na granularidade do
+restaurante: nenhuma das duas fontes reais cobre o cenário exato do Comies. Falta
+ainda um \emph{feedback loop}: em produção as recomendações do próprio sistema alterariam a
+exposição futura, e nada aqui captura esse efeito. Por fim, os intervalos de confiança cobrem
+apenas o Recall@1; nas demais métricas sustentamos direção, não magnitude.
+
+\section{Conclusão}
+
+Construímos um recomendador Two-Tower sensível a contexto para cardápios digitais e o avaliamos
+contra treze baselines, contra ablações e contra um teto calculável. O resultado é negativo: no
+dataset de referência o modelo fica abaixo da popularidade simples e 81\% abaixo de uma heurística
+de repetição de pedido, que sozinha alcança 94\% do oracle.
+
+A conclusão de produto vale mais do que o modelo teria valido se tivesse funcionado. No regime em
+que o Comies vai operar no começo, o retorno está em duas coisas baratas: lembrar o que o cliente
+pediu da última vez e ordenar o cardápio por popularidade dentro do restaurante.
+
+Os próximos passos técnicos são substituir a média do histórico por atenção, que é a hipótese mais
+provável para a falha em capturar repetição, tratar o viés de exposição explicitamente no treino,
+e um teste A/B na plataforma, que é a única forma de validar o efeito no ticket médio.
+
+\bibliographystyle{sbc}
+\bibliography{refs}
+
+\end{document}

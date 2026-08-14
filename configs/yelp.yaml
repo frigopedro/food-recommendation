@@ -1,0 +1,53 @@
+# VALIDACAO EXTERNA -- Yelp Open Dataset.
+#
+# Fonte unica de verdade para as DUAS etapas do pipeline externo: a coleta de clima
+# (`make weather-yelp`) e a construcao das interacoes (`make yelp-data`). As duas precisam
+# concordar em cidade e em janela temporal; mante-las em arquivos separados garantiria que
+# uma hora divergissem, e uma divergencia aqui nao levanta excecao -- ela apenas faz o join
+# de clima falhar em silencio e transforma a hipotese de contexto num resultado nulo falso.
+#
+# Obtencao do dump: https://www.yelp.com/dataset (gratuito para uso academico, exige
+# aceite de licenca). Descompactar os .json em data/raw/yelp/.
+
+seed: 42
+
+target:
+  # Poucas cidades, nao o dump inteiro. Duas razoes:
+  #   - o clima e coletado por cidade, e a janela e longa: cada cidade a mais multiplica as
+  #     requisicoes ao Open-Meteo por ~70 mil linhas-hora;
+  #   - concentrar o dataset aumenta a densidade de interacoes por item, que e justamente a
+  #     variavel sob teste na varredura de densidade do lado sintetico.
+  cities: ["Philadelphia", "New Orleans"]
+
+filters:
+  # Uma review >= 4 estrelas conta como interacao positiva. O relatorio deve reportar a
+  # sensibilidade a este limiar: com 3.0 o dataset cresce e fica mais ruidoso, com 5.0
+  # encolhe e fica enviesado para entusiastas.
+  min_stars: 4.0
+
+  # K-core, padrao na literatura: usuarios com uma unica review nao tem historico para o
+  # split temporal separar.
+  min_user_interactions: 5
+  min_item_interactions: 5
+
+  # RECORTE TEMPORAL. As reviews do Yelp comecam em 2005, mas o volume so fica denso na
+  # ultima decada -- e a janela de clima precisa cobrir exatamente o mesmo periodo. Buscar
+  # ERA5 desde 2005 para todas as cidades custaria varias vezes mais requisicoes para
+  # adicionar interacoes esparsas e antigas, de um regime de consumo diferente.
+  start_date: "2015-01-01"
+  end_date: "2022-12-31"
+
+  # Fracao minima de interacoes que precisa casar com o clima real. Abaixo disso o pipeline
+  # ABORTA em vez de preencher com o balde neutro: um dataset sem clima treinaria e
+  # avaliaria normalmente, produzindo "o contexto nao ajuda" sem que houvesse contexto.
+  min_weather_coverage: 0.90
+
+weather:
+  # Mesma janela do recorte acima, deliberadamente. Ver o comentario em `filters`.
+  start_date: "2015-01-01"
+  end_date: "2022-12-31"
+  hourly: ["temperature_2m", "precipitation", "weather_code"]
+  # Mesmos limiares do dataset sintetico: os baldes precisam significar a mesma coisa nos
+  # dois datasets para que a feature de contexto seja comparavel.
+  temp_buckets: {frio: 18.0, ameno: 26.0}
+  rain_threshold_mm: 0.2
